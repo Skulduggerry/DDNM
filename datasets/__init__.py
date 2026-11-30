@@ -207,20 +207,20 @@ def data_transform(config, X):
     if config.data.rescaled:
         X = 2 * X - 1.0
     elif config.data.logit_transform:
-        X = logit_transform(X)
+        raise ValueError("Removed")
 
     if hasattr(config, "image_mean"):
-        return X - config.image_mean.to(X.device)[None, ...]
+        raise ValueError("Removed")
 
     return X
 
 
 def inverse_data_transform(config, X):
     if hasattr(config, "image_mean"):
-        X = X + config.image_mean.to(X.device)[None, ...]
+        raise ValueError("Removed")
 
     if config.data.logit_transform:
-        X = torch.sigmoid(X)
+        raise ValueError("Removed")
     elif config.data.rescaled:
         X = (X + 1.0) / 2.0
 
