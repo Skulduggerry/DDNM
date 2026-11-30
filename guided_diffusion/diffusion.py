@@ -1166,7 +1166,8 @@ class Diffusion:
                 measurement,
                 2.0 * self.args.sigma_y,
             )
-        initial_estimate = inverse_operator(measurement)
+        initial_estimate = inverse_operator(self._to_physical(measurement))
+        initial_estimate = self._to_diffusion(initial_estimate)
         return measurement, initial_estimate
 
     def simplified_ddnm_plus(self, model, classifier_fn=None) -> None:
