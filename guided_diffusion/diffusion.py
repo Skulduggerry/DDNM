@@ -851,43 +851,17 @@ class Diffusion:
         if not 0.0 <= high_frequency_threshold <= 0.5:
             raise ValueError("high_frequency_threshold must be between 0 and 0.5.")
 
-        image_luma = 0.2126 * image[:, 0] + 0.7152 * image[:, 1] + 0.0722 * image[:, 2]
-        num_pixels = height * width
+        greyscale = 0.2126 * image[:, 0] + 0.7152 * image[:, 1] + 0.0722 * image[:, 2]
 
-        # DC / AC energy
+        spectrum = torch.fft.fft2(greyscale, norm="ortho")
+        magnitude = spectrum.abs()
 
-        mean = image_luma.mean(dim=(-2, -1), keepdim=True)
-        ac = image_luma - mean
-
-        dc_energy = (mean.square() * num_pixels).flatten(1).sum(dim=1)
-        ac_energy = ac.square().flatten(1).sum(dim=1)
-        total_energy = dc_energy + ac_energy
-
-        dc_ac_ratio = dc_energy / ac_energy.clamp_min(eps)
-        dc_ratio = dc_energy / total_energy.clamp_min(eps)
-
-        # High-frequency energy
-
-        spectrum = torch.fft.fft2(ac, norm="ortho")
-        power = spectrum.abs().square()
-
-        fy = torch.fft.fftfreq(height, device=image.device)
-        fx = torch.fft.fftfreq(width, device=image.device)
-
-        fy, fx = torch.meshgrid(fy, fx, indexing="ij")
-        radius = torch.sqrt(fx.square() + fy.square())
-
-        valid = radius > 0
-        high_frequency = valid & (radius >= high_frequency_threshold)
-
-        total_spectral_energy = power[:, valid].sum(dim=-1)
-        high_frequency_energy = power[:, high_frequency].sum(dim=-1)
-        high_frequency_ratio = high_frequency_energy / total_spectral_energy.clamp_min(eps)
+        dc_magnitude = spectrum[:, 0, 0]
+        ac_magnitude_sum = (magnitude - dc_magnitude).sum(dim=(-2, -1))
+        dc_ac_ratio = dc_magnitude / ac_magnitude_sum.clamp_min(eps)
 
         return {
-            "dc_energy/ac_energy": dc_ac_ratio,
-            "dc_energy/total_energy": dc_ratio,
-            "hf_ratio": high_frequency_ratio,
+            "dc_energy/ac_energy": dc_ac_ratio
         }
 
     @staticmethod
@@ -1041,7 +1015,7 @@ class Diffusion:
         _, forward_operator, inverse_operator = self._create_tombo_operator(build_pinv=True)
         lpips_metric = self._make_lpips_metric()
 
-        frequency_metric_names = ("dc_energy/ac_energy", "dc_energy/total_energy", "hf_ratio")
+        frequency_metric_names = tuple("dc_energy/ac_energy")
         metric_names = ("mse", "psnr", "lpips", "norm_error", *frequency_metric_names)
         totals = {
             "Ground Truth": {name: 0.0 for name in frequency_metric_names},
@@ -1184,7 +1158,7 @@ class Diffusion:
         output_root = Path(self.args.image_folder).resolve()
         output_root.mkdir(parents=True, exist_ok=True)
 
-        frequency_metric_names = ("dc_energy/ac_energy", "dc_energy/total_energy", "hf_ratio")
+        frequency_metric_names = tuple("dc_energy/ac_energy")
         metric_names = ("mse", "psnr", "lpips", "norm_error", *frequency_metric_names)
         totals = {
             "Ground Truth": {name: 0.0 for name in frequency_metric_names},
