@@ -856,7 +856,7 @@ class Diffusion:
         spectrum = torch.fft.fft2(greyscale, norm="ortho")
         magnitude = spectrum.abs()
 
-        dc_magnitude = spectrum[:, 0, 0]
+        dc_magnitude = magnitude[:, 0, 0]
         ac_magnitude_sum = (magnitude - dc_magnitude).sum(dim=(-2, -1))
         dc_ac_ratio = dc_magnitude / ac_magnitude_sum.clamp_min(eps)
 
