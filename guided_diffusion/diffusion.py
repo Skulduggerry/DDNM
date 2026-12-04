@@ -1015,7 +1015,7 @@ class Diffusion:
         _, forward_operator, inverse_operator = self._create_tombo_operator(build_pinv=True)
         lpips_metric = self._make_lpips_metric()
 
-        frequency_metric_names = tuple("dc_energy/ac_energy")
+        frequency_metric_names = tuple(str("dc_energy/ac_energy"))
         metric_names = ("mse", "psnr", "lpips", "norm_error", *frequency_metric_names)
         totals = {
             "Ground Truth": {name: 0.0 for name in frequency_metric_names},
@@ -1158,7 +1158,7 @@ class Diffusion:
         output_root = Path(self.args.image_folder).resolve()
         output_root.mkdir(parents=True, exist_ok=True)
 
-        frequency_metric_names = tuple("dc_energy/ac_energy")
+        frequency_metric_names = tuple(str("dc_energy/ac_energy"))
         metric_names = ("mse", "psnr", "lpips", "norm_error", *frequency_metric_names)
         totals = {
             "Ground Truth": {name: 0.0 for name in frequency_metric_names},
