@@ -12,6 +12,7 @@ import torchvision.utils as tvu
 import tqdm
 from deeplens import GeoLens
 from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
+from torchmetrics.image.ssim import StructuralSimilarityIndexMeasure
 from torchvision.io import read_image
 
 from datasets import data_transform, get_dataset, inverse_data_transform
@@ -828,11 +829,13 @@ class Diffusion:
     # Metrics and reporting
     # ------------------------------------------------------------------
 
-    def _make_lpips_metric(self):
-        return LearnedPerceptualImagePatchSimilarity(
+    def _make_metrics(self):
+        lpips = LearnedPerceptualImagePatchSimilarity(
             net_type="alex",
             normalize=True,
         ).to(self.device)
+        ssim = StructuralSimilarityIndexMeasure(data_range=1.0).to(self.device)
+        return lpips, ssim
 
     @staticmethod
     def _frequency_metrics(
@@ -869,7 +872,8 @@ class Diffusion:
     def _compute_metrics(
             reference: torch.Tensor,
             estimate: torch.Tensor,
-            lpips_metric,
+            lpips_metric: LearnedPerceptualImagePatchSimilarity,
+            ssim_metric: StructuralSimilarityIndexMeasure,
             crop_border: int = 0,
     ) -> dict[str, torch.Tensor]:
         """Compare two display-space BCHW tensors in [0, 1]."""
@@ -895,23 +899,15 @@ class Diffusion:
                 / torch.linalg.vector_norm(reference).clamp_min(1e-12)
         )
 
-        if reference.shape[1] == 1:
-            lpips_reference = reference.repeat(1, 3, 1, 1)
-            lpips_estimate = estimate.repeat(1, 3, 1, 1)
-        elif reference.shape[1] == 3:
-            lpips_reference = reference
-            lpips_estimate = estimate
-        else:
-            raise ValueError("LPIPS evaluation requires 1-channel or 3-channel images.")
-
         with torch.no_grad():
-            lpips_value = lpips_metric(lpips_reference, lpips_estimate)
+            lpips_value = lpips_metric(estimate, reference)
+            ssim_value = ssim_metric(estimate, reference)
 
         metrics = {
-            "mse": mse,
+            "norm_error": relative_error,
             "psnr": psnr,
             "lpips": lpips_value,
-            "norm_error": relative_error,
+            "ssim": ssim_value,
         }
         metrics.update(Diffusion._frequency_metrics(estimate))
         return metrics
@@ -1014,10 +1010,10 @@ class Diffusion:
             )
 
         _, forward_operator, inverse_operator = self._create_tombo_operator(build_pinv=True)
-        lpips_metric = self._make_lpips_metric()
+        lpips_metric, ssim_metric = self._make_metrics()
 
         frequency_metric_name = "dc_energy/ac_energy"
-        metric_names = ("mse", "psnr", "lpips", "norm_error", frequency_metric_name)
+        metric_names = ("norm_error", "psnr", "lpips", "ssim", frequency_metric_name)
         totals = {
             "Ground Truth": {frequency_metric_name: 0.0},
             "Reconstructed": {name: 0.0 for name in metric_names},
@@ -1054,6 +1050,7 @@ class Diffusion:
                 ground_truth_vis.unsqueeze(0).to(self.device),
                 reconstruction_vis.unsqueeze(0).to(self.device),
                 lpips_metric,
+                ssim_metric,
             ))
 
             self._accumulate_metrics(totals["Ground Truth"], ground_truth_metrics)
@@ -1155,12 +1152,12 @@ class Diffusion:
         _, forward_operator, inverse_operator = self._create_tombo_operator(
             build_pinv=True
         )
-        lpips_metric = self._make_lpips_metric()
+        lpips_metric, ssim_metric = self._make_metrics()
         output_root = Path(self.args.image_folder).resolve()
         output_root.mkdir(parents=True, exist_ok=True)
 
         frequency_metric_name = "dc_energy/ac_energy"
-        metric_names = ("mse", "psnr", "lpips", "norm_error", frequency_metric_name)
+        metric_names = ("norm_error", "psnr", "lpips", "ssim", frequency_metric_name)
         totals = {
             "Ground Truth": {frequency_metric_name: 0.0},
             "Reconstructed": {name: 0.0 for name in metric_names},
@@ -1218,11 +1215,13 @@ class Diffusion:
                 ground_truth_vis.unsqueeze(0).to(self.device),
                 reconstruction_vis.unsqueeze(0).to(self.device),
                 lpips_metric,
+                ssim_metric,
             ))
             initial_metrics = self._metric_values(self._compute_metrics(
                 ground_truth_vis.unsqueeze(0).to(self.device),
                 initial_estimate_vis.unsqueeze(0).to(self.device),
                 lpips_metric,
+                ssim_metric,
             ))
 
             self._accumulate_metrics(totals["Ground Truth"], ground_truth_metrics)
