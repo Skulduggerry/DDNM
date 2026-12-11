@@ -309,12 +309,13 @@ class TOMBOForwardOperator:
             self.psfs = calibrated_psfs
 
         expected_psf_shape = (
+            self.num_units,
             self.channels,
             self.kernel_size,
             self.kernel_size,
         )
-        if tuple(self.psfs.shape) != expected_psf_shape:
-            raise RuntimeError(f"Unexpected PSF shape {tuple(self.psfs.shape)}; expected {expected_psf_shape}.")
+        if self.psfs.shape != expected_psf_shape:
+            raise RuntimeError(f"Unexpected PSF shape {self.psfs.shape}; expected {expected_psf_shape}.")
 
         self.forward_transpose = None
         if build_pinv:
