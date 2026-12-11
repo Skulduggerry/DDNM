@@ -428,7 +428,7 @@ class TOMBOForwardOperator:
 
         psf_path = Path(calibration_file).parent / calibration["psfs_file"]
 
-        psfs = torch.from_numpy(np.loadtxt(psf_path)).float()
+        psfs = torch.from_numpy(np.load(psf_path)).float()
         psfs = psfs.clamp_min(0)
         psfs = psfs / psfs.sum(dim=(-2, -1), keepdim=True)
 
