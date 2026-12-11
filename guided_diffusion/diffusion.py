@@ -519,11 +519,15 @@ class TOMBOForwardOperator:
             self.kernel_size - 1:self.kernel_size - 1 + width]
 
         elif self.convolution_method == 'conv2d':
+            patches_conv = patches.reshape( 1, -1, patch_h, patch_w)
+
             blurred = F.conv2d(
-                patches,
+                patches_conv,
                 weights.flip((-2, -1)),
-                groups=patches.shape[1],
+                groups=patches_conv.shape[1],
             )
+
+            blurred = blurred.reshape(-1, 1, height, width)
         else:
             raise ValueError("Convolution method must be either fft or conv2d")
 
