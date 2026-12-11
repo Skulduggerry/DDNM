@@ -426,7 +426,7 @@ class TOMBOForwardOperator:
         if calibration.get("psfs_file") is None:
             return None
 
-        psf_path = Path(calibration_file).parent / calibration["psf_file"]
+        psf_path = Path(calibration_file).parent / calibration["psfs_file"]
 
         psfs = torch.from_numpy(np.loadtxt(psf_path, )).float()
         psfs = psfs.clamp_min(0)
