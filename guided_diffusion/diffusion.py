@@ -293,17 +293,21 @@ class TOMBOForwardOperator:
         self.offsets = self._make_offsets(calibrated_offsets)
         self.sampling_grid = self._make_sampling_grid().to(device=device, dtype=dtype)
 
-        # Current optical model: identical centered lens units, one PSF per color.
-        self.psfs = generate_tombo_psfs(
-            lens_file=lens_file,
-            channels=self.channels,
-            kernel_size=self.kernel_size,
-            psf_grid_resolution=self.image_size,
-            model=model,
-            spp=spp,
-            device=self.device,
-            target_distance_mm=self.target_distance_mm,
-        ).to(device=device, dtype=dtype)
+        calibrated_psfs = self._load_calibrated_psfs(config.ddnm.calibration_file)
+        if calibrated_psfs is None:
+            self.psfs = generate_tombo_psfs(
+                lens_file=lens_file,
+                channels=self.channels,
+                kernel_size=self.kernel_size,
+                psf_grid_resolution=self.image_size,
+                model=model,
+                spp=spp,
+                device=self.device,
+                target_distance_mm=self.target_distance_mm,
+            ).unsqueeze(0).expand(self.num_units, -1, -1, -1)
+        else:
+            self.psfs = calibrated_psfs
+
         expected_psf_shape = (
             self.channels,
             self.kernel_size,
@@ -352,6 +356,8 @@ class TOMBOForwardOperator:
             offsets[i] = torch.tensor([lens["dy_px"], lens["dx_px"]])
 
         return offsets
+
+        return psfs.to(device=self.device, dtype=self.dtype)
 
     def _make_offsets(
             self,
@@ -406,6 +412,24 @@ class TOMBOForwardOperator:
         grid_y = 2.0 * sample_y / (size - 1) - 1.0
 
         return torch.stack([grid_x, grid_y], dim=-1)
+
+    def _load_calibrated_psfs(self, calibration_file: str | None) -> torch.Tensor | None:
+        if calibration_file is None:
+            return None
+
+        with open(calibration_file, "r") as file:
+            calibration = yaml.safe_load(file)
+
+        if calibration.get("psf_file") is None:
+            return None
+
+        psf_path = Path(calibration_file).parent / calibration["psf_file"]
+
+        psfs = torch.from_numpy(np.loadtxt(psf_path, )).float()
+        psfs = psfs.clamp_min(0)
+        psfs = psfs / psfs.sum(dim=(-2, -1), keepdim=True)
+
+        return psfs.to(device=self.device, dtype=self.dtype)
 
     def _make_vignetting_map(self) -> torch.Tensor:
         pixel_pitch = self.low_resolution_pixel_pitch_mm / self.downsample_factor
@@ -462,48 +486,52 @@ class TOMBOForwardOperator:
         patch_h = height + 2 * self.psf_radius
         patch_w = width + 2 * self.psf_radius
         patches = patches.reshape(
-            batch_size * self.num_units,
+            batch_size,
+            self.num_units,
             channels,
             patch_h,
             patch_w,
         )
 
+        patches = patches.reshape(
+            batch_size * self.num_units * channels,
+            1,
+            patch_h,
+            patch_w,
+        )
+
+        weights = self.psfs.to(device=x.device, dtype=x.dtype)
+        weights = weights.unsqueeze(0).expand(batch_size, -1, -1, -1, -1)
+        weights = weights.reshape(-1, 1, self.kernel_size, self.kernel_size)
+
         if self.convolution_method == 'fft':
             fft_h = 1 << (patch_h + self.kernel_size - 2).bit_length()
             fft_w = 1 << (patch_w + self.kernel_size - 2).bit_length()
-            patches_fft = torch.fft.rfft2(
-                patches,
-                s=(fft_h, fft_w),
-                dim=(-2, -1)
-            )
 
-            weights = self.psfs.to(device=x.device, dtype=x.dtype).unsqueeze(0)
-            weights_fft = torch.fft.rfft2(
-                weights,
-                s=(fft_h, fft_w),
-                dim=(-2, -1)
-            )
+            patches_fft = torch.fft.rfft2(patches, s=(fft_h, fft_w))
+            weights_fft = torch.fft.rfft2(weights, s=(fft_h, fft_w))
 
-            blurred_fft = patches_fft * weights_fft
             blurred = torch.fft.irfft2(
-                blurred_fft,
+                patches_fft * weights_fft,
                 s=(fft_h, fft_w),
-                dim=(-2, -1),
-            )[
-                ..., self.kernel_size - 1:self.kernel_size - 1 + height, self.kernel_size - 1:self.kernel_size - 1 + width]
+            )[..., self.kernel_size - 1:self.kernel_size - 1 + height,
+            self.kernel_size - 1:self.kernel_size - 1 + width]
+
         elif self.convolution_method == 'conv2d':
-            weights = self.psfs.to(device=x.device, dtype=x.dtype).unsqueeze(1)
             blurred = F.conv2d(
                 patches,
                 weights.flip((-2, -1)),
-                groups=channels,
-                padding=0,
+                groups=patches.shape[1],
             )
         else:
             raise ValueError("Convolution method must be either fft or conv2d")
 
-        if blurred.shape[-2:] != (height, width):
-            raise RuntimeError("PSF convolution produced an unexpected image size.")
+        blurred = blurred.reshape(
+            batch_size * self.num_units,
+            channels,
+            height,
+            width,
+        )
 
         # simulate vignetting with cos fourth power law
         vignetting = self.vignetting_map.to(device=x.device, dtype=x.dtype)

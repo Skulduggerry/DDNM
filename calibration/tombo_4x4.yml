@@ -1,3 +1,7 @@
+psfs_file: "./psfs_tombo.npy"
+
+# Describe the offset of a camera relative to the optimal offset
+# The unit for offsets are high resolution pixels
 lenses:
     - row: 0
       col: 0
