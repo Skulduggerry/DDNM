@@ -289,11 +289,11 @@ class TOMBOForwardOperator:
         self.psf_radius = int(self.kernel_size) // 2
         self.optimal_high_resolution_pixel_shift = self.low_resolution_disparity_px * self.downsample_factor
 
-        calibrated_offsets = self._load_calibrated_offsets(config.ddnm.get("calibration_file"))
+        calibrated_offsets = self._load_calibrated_offsets(getattr(config.ddnm, "calibration_file"))
         self.offsets = self._make_offsets(calibrated_offsets)
         self.sampling_grid = self._make_sampling_grid().to(device=device, dtype=dtype)
 
-        calibrated_psfs = self._load_calibrated_psfs(config.ddnm.get("calibration_file"))
+        calibrated_psfs = self._load_calibrated_psfs(getattr(config.ddnm, "calibration_file"))
         if calibrated_psfs is None:
             self.psfs = generate_tombo_psfs(
                 lens_file=lens_file,
