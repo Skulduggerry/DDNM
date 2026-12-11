@@ -305,8 +305,10 @@ class TOMBOForwardOperator:
                 device=self.device,
                 target_distance_mm=self.target_distance_mm,
             ).unsqueeze(0).expand(self.num_units, -1, -1, -1)
+            print("USING SIMULATED PSFS")
         else:
             self.psfs = calibrated_psfs
+            print("USING CALIBRATED PSFS")
 
         expected_psf_shape = (
             self.num_units,

@@ -1,4 +1,4 @@
-psfs_file: "./psfs_tombo.npy"
+psfs_file: "tombo_4x4.npy"
 
 # Describe the offset of a camera relative to the optimal offset
 # The unit for offsets are high resolution pixels
