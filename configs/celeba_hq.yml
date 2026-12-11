@@ -6,6 +6,9 @@ ddnm:
     focal_length_mm: 2.0
     output_size: 256
 
+    calibration_file: "./calibration/tombo_4x4.yml"
+    psfs_file: "./calibration/psfs_tombo.npy"
+
     cg_rtol: 1e-5
     cg_rho: 5e-2
     cg_max_iter: 30

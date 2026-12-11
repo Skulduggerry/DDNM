@@ -10,6 +10,7 @@ import torch.nn.functional as F
 import torch.utils.data as data
 import torchvision.utils as tvu
 import tqdm
+import yaml
 from deeplens import GeoLens
 from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
 from torchmetrics.image.ssim import StructuralSimilarityIndexMeasure
@@ -283,13 +284,13 @@ class TOMBOForwardOperator:
         self.vignetting_map = self._make_vignetting_map().to(device=device, dtype=dtype)
 
         # Bench-plan geometry: delta = 1024/z on low resolution pixels
-        # TODO: Shift is clamped to an int! This is a problem if we have a shift that is not multiple of 1/4
         self.target_distance_mm = float(config.ddnm.target_distance_mm)
         self.low_resolution_disparity_px = 1024.0 / self.target_distance_mm
         self.psf_radius = int(self.kernel_size) // 2
-        self.shift = int(round(self.low_resolution_disparity_px * self.downsample_factor))
+        self.optimal_high_resolution_pixel_shift = self.low_resolution_disparity_px * self.downsample_factor
 
-        self.offsets = self._make_offsets()
+        calibrated_offsets = self._load_calibrated_offsets(config.ddnm.calibration_file)
+        self.offsets = self._make_offsets(calibrated_offsets)
         self.sampling_grid = self._make_sampling_grid().to(device=device, dtype=dtype)
 
         # Current optical model: identical centered lens units, one PSF per color.
@@ -337,15 +338,53 @@ class TOMBOForwardOperator:
         if self.channels not in (1, 3):
             raise ValueError("The current TOMBO PSF generator supports 1 or 3 channels.")
 
-    def _make_offsets(self) -> torch.Tensor:
-        offsets = [(row - (self.repeat_cnt - 1) / 2.0, col - (self.repeat_cnt - 1) / 2.0)
-                   for row in range(self.repeat_cnt)
-                   for col in range(self.repeat_cnt)]
-        return torch.tensor(
+    def _load_calibrated_offsets(self, path: str | None) -> torch.Tensor | None:
+        if path is None:
+            return None
+
+        with open(path, "r") as file:
+            calibration = yaml.safe_load(file)
+
+        offsets = torch.zeros(self.num_units, 2)
+
+        for lens in calibration["lenses"]:
+            i = lens["row"] * self.repeat_cnt + lens["col"]
+            offsets[i] = torch.tensor([lens["dy_px"], lens["dx_px"]])
+
+        return offsets
+
+    def _make_offsets(
+            self,
+            calibrated_offsets: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        offsets = [
+            (
+                row - (self.repeat_cnt - 1) / 2.0,
+                col - (self.repeat_cnt - 1) / 2.0,
+            )
+            for row in range(self.repeat_cnt)
+            for col in range(self.repeat_cnt)
+        ]
+
+        offsets = torch.tensor(
             offsets,
             dtype=torch.float32,
             device=self.device,
-        ) * self.shift
+        ) * self.optimal_high_resolution_pixel_shift
+
+        if calibrated_offsets is None:
+            return offsets
+
+        expected_shape = (self.num_units, 2)
+        if calibrated_offsets.shape != (self.num_units, 2):
+            raise ValueError(f"Expected residual offsets with shape {expected_shape}, got {calibrated_offsets.shape}.")
+
+        offsets += calibrated_offsets.to(
+            device=self.device,
+            dtype=torch.float32,
+        )
+
+        return offsets
 
     def _make_sampling_grid(self) -> torch.Tensor:
         """Precompute the enlarged fractional sampling grid for each lens."""
@@ -400,9 +439,9 @@ class TOMBOForwardOperator:
         print(f"  Number of units: {self.num_units}")
         print(f"  Sensor output per unit: {self.lens_out_size}")
         print(f"  Downsampling factor: {self.downsample_factor}")
-        print(f"  Bench disparity: "
+        print(f"  Optimal bench disparity: "
               f"{self.low_resolution_disparity_px:.4f} LR px/unit, "
-              f"{self.shift:.4f} HR px/unit "
+              f"{self.optimal_high_resolution_pixel_shift:.4f} HR px/unit "
               )
         print(f"  Target distance: {self.target_distance_mm:.3f} mm from image plane")
         print(f"  PSF shape: {tuple(self.psfs.shape)}")
