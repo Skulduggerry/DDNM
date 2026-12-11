@@ -423,7 +423,7 @@ class TOMBOForwardOperator:
         with open(calibration_file, "r") as file:
             calibration = yaml.safe_load(file)
 
-        if calibration.get("psf_file") is None:
+        if calibration.get("psfs_file") is None:
             return None
 
         psf_path = Path(calibration_file).parent / calibration["psf_file"]
