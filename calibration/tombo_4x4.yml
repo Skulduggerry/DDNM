@@ -1,4 +1,16 @@
-psfs_file: "tombo_4x4.npy"
+ddnm:
+  repeat_cnt: 4
+  kernel_size: 11
+  psfs_file: "./tombo_4x4.npy"
+  target_distance_mm: 585.0
+  low_resolution_pixel_pitch_mm: 0.00345
+  focal_length_mm: 2.0
+  output_size: 256
+
+cg:
+  rtol: 1e-5
+  rho: 5e-2
+  max_iter: 30
 
 # Describe the offset of a camera relative to the optimal offset
 # The unit for offsets are high resolution pixels

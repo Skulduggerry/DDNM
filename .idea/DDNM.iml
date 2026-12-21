@@ -7,7 +7,7 @@
       <excludeFolder url="file://$MODULE_DIR$/exp/logs" />
       <excludeFolder url="file://$MODULE_DIR$/calibration/.venv" />
     </content>
-    <orderEntry type="jdk" jdkName="~/git_projects/DDNM/calibration/.venv" jdkType="Python SDK" />
+    <orderEntry type="jdk" jdkName="~/git_projects/DDNM/.venv" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
   <component name="PyDocumentationSettings">

@@ -10,7 +10,6 @@ import torch.nn.functional as F
 import torch.utils.data as data
 import torchvision.utils as tvu
 import tqdm
-import yaml
 from deeplens import GeoLens
 from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
 from torchmetrics.image.ssim import StructuralSimilarityIndexMeasure
@@ -120,7 +119,6 @@ def generate_tombo_psfs(
         dtype=torch.float64,
     )
     lens.set_sensor_res((psf_grid_resolution, psf_grid_resolution))
-    # lens.draw_layout(filename="./exp/image_samples/lens_layout.png", depth=float("inf"))
 
     # The bench-plan target distance z is measured from the image plane.
     # GeoLens coordinates start at the first (object-side) surface, so convert
@@ -247,6 +245,7 @@ class TOMBOForwardOperator:
     def __init__(
             self,
             config,
+            calibration,
             has_noise: bool,
             convolution_method,
             lens_file: str = DEFAULT_LENS_FILE,
@@ -259,15 +258,15 @@ class TOMBOForwardOperator:
         self.device = torch.device(device)
         self.dtype = dtype
 
-        self.repeat_cnt = int(config.ddnm.repeat_cnt)
-        self.output_size = int(config.ddnm.output_size)
+        self.repeat_cnt = int(calibration.ddnm.repeat_cnt)
+        self.output_size = int(calibration.ddnm.output_size)
         self.image_size = int(config.data.image_size)
         self.channels = int(config.data.channels)
-        self.kernel_size = int(config.ddnm.kernel_size)
+        self.kernel_size = int(calibration.ddnm.kernel_size)
 
-        self.cg_rtol = float(config.ddnm.cg_rtol)
-        self.cg_rho = float(config.ddnm.cg_rho) if has_noise else 0.0
-        self.cg_max_iter = int(config.ddnm.cg_max_iter)
+        self.cg_rtol = float(calibration.cg.rtol)
+        self.cg_rho = float(calibration.cg.rho) if has_noise else 0.0
+        self.cg_max_iter = int(calibration.cg.max_iter)
 
         self.convolution_method = convolution_method
         if self.convolution_method != 'fft' and self.convolution_method != 'conv2d':
@@ -279,21 +278,22 @@ class TOMBOForwardOperator:
         self.downsample_factor = self.image_size // self.lens_out_size
 
         # Make vignetting map
-        self.low_resolution_pixel_pitch_mm = float(config.ddnm.low_resolution_pixel_pitch_mm)
-        self.focal_length_mm = float(config.ddnm.focal_length_mm)
+        self.low_resolution_pixel_pitch_mm = float(calibration.ddnm.low_resolution_pixel_pitch_mm)
+        self.focal_length_mm = float(calibration.ddnm.focal_length_mm)
         self.vignetting_map = self._make_vignetting_map().to(device=device, dtype=dtype)
 
         # Bench-plan geometry: delta = 1024/z on low resolution pixels
-        self.target_distance_mm = float(config.ddnm.target_distance_mm)
+        self.target_distance_mm = float(calibration.ddnm.target_distance_mm)
         self.low_resolution_disparity_px = 1024.0 / self.target_distance_mm
         self.psf_radius = int(self.kernel_size) // 2
         self.optimal_high_resolution_pixel_shift = self.low_resolution_disparity_px * self.downsample_factor
 
-        calibrated_offsets = self._load_calibrated_offsets(getattr(config.ddnm, "calibration_file", None))
+        calibrated_offsets = self._load_calibrated_offsets(calibration)
         self.offsets = self._make_offsets(calibrated_offsets)
         self.sampling_grid = self._make_sampling_grid().to(device=device, dtype=dtype)
 
-        calibrated_psfs = self._load_calibrated_psfs(getattr(config.ddnm, "calibration_file", None))
+        psfs_path = Path(config.ddnm.calibration_file).parent / calibration.ddnm.psfs_file
+        calibrated_psfs = self._load_calibrated_psfs(psfs_path)
         if calibrated_psfs is None:
             self.psfs = generate_tombo_psfs(
                 lens_file=lens_file,
@@ -345,27 +345,16 @@ class TOMBOForwardOperator:
         if self.channels not in (1, 3):
             raise ValueError("The current TOMBO PSF generator supports 1 or 3 channels.")
 
-    def _load_calibrated_offsets(self, path: str | None) -> torch.Tensor | None:
-        if path is None:
-            return None
-
-        with open(path, "r") as file:
-            calibration = yaml.safe_load(file)
-
+    def _load_calibrated_offsets(self, calibration) -> torch.Tensor | None:
         offsets = torch.zeros(self.num_units, 2)
 
-        for lens in calibration["lenses"]:
+        for lens in calibration.lenses:
             i = lens["row"] * self.repeat_cnt + lens["col"]
             offsets[i] = torch.tensor([lens["dy_px"], lens["dx_px"]])
 
         return offsets
 
-        return psfs.to(device=self.device, dtype=self.dtype)
-
-    def _make_offsets(
-            self,
-            calibrated_offsets: torch.Tensor | None = None,
-    ) -> torch.Tensor:
+    def _make_offsets(self, calibrated_offsets: torch.Tensor | None = None) -> torch.Tensor:
         offsets = [
             (
                 row - (self.repeat_cnt - 1) / 2.0,
@@ -416,19 +405,8 @@ class TOMBOForwardOperator:
 
         return torch.stack([grid_x, grid_y], dim=-1)
 
-    def _load_calibrated_psfs(self, calibration_file: str | None) -> torch.Tensor | None:
-        if calibration_file is None:
-            return None
-
-        with open(calibration_file, "r") as file:
-            calibration = yaml.safe_load(file)
-
-        if calibration.get("psfs_file") is None:
-            return None
-
-        psf_path = Path(calibration_file).parent / calibration["psfs_file"]
-
-        psfs = torch.from_numpy(np.load(psf_path)).float()
+    def _load_calibrated_psfs(self, psfs_path: Path) -> torch.Tensor | None:
+        psfs = torch.from_numpy(np.load(psfs_path)).float()
         psfs = psfs.clamp_min(0)
         psfs = psfs / psfs.sum(dim=(-2, -1), keepdim=True)
 
@@ -521,7 +499,7 @@ class TOMBOForwardOperator:
             self.kernel_size - 1:self.kernel_size - 1 + width]
 
         elif self.convolution_method == 'conv2d':
-            patches_conv = patches.reshape( 1, -1, patch_h, patch_w)
+            patches_conv = patches.reshape(1, -1, patch_h, patch_w)
 
             blurred = F.conv2d(
                 patches_conv,
@@ -608,9 +586,10 @@ class TOMBOForwardOperator:
 class Diffusion:
     """Run full simulations, forward-only measurements, or reverse reconstructions."""
 
-    def __init__(self, args, config, device: torch.device | str | None = None):
+    def __init__(self, args, config, calibration, device: torch.device | str | None = None):
         self.args = args
         self.config = config
+        self.calibration = calibration
         self.device = torch.device(
             device
             if device is not None
@@ -794,6 +773,7 @@ class Diffusion:
 
         tombo = TOMBOForwardOperator(
             config=self.config,
+            calibration=self.calibration,
             has_noise=self.args.add_noise,
             convolution_method=self.args.convolution_method,
             lens_file=lens_file,

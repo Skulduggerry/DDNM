@@ -3,6 +3,7 @@ import PySpin
 import sys
 import platform
 
+
 class StreamMode:
     """
     'Enum' for choosing stream mode
@@ -10,6 +11,7 @@ class StreamMode:
     STREAM_MODE_TELEDYNE_GIGE_VISION = 0  # Teledyne Gige Vision stream mode is the default stream mode for spinview which is supported on Windows
     STREAM_MODE_PGRLWF = 1  # Light Weight Filter driver is our legacy driver which is supported on Windows
     STREAM_MODE_SOCKET = 2  # Socket is supported for MacOS and Linux, and uses native OS network sockets instead of a filter driver
+
 
 # Determine stream mode based on current OS
 system = platform.system()
@@ -24,15 +26,12 @@ else:
     print("OS Unknown; Using Stream mode STREAM_MODE_SOCKET")
     CHOSEN_STREAMMODE = StreamMode.STREAM_MODE_SOCKET
 
-NUM_IMAGES = 10  # number of images to grab
 
-def set_stream_mode(cam):
+def set_stream_mode(cam: PySpin.CameraPtr) -> bool:
     """
     This function changes the stream mode
 
     :param cam: Camera to change stream mode.
-    :type cam: CameraPtr
-    :type nodemap_tlstream: INodeMap
     :return: True if successful, False otherwise.
     :rtype: bool
     """
@@ -75,18 +74,15 @@ def set_stream_mode(cam):
     print('Stream Mode set to %s...' % node_stream_mode.GetCurrentEntry().GetSymbolic())
     return result
 
-def acquire_images(cam, nodemap, nodemap_tldevice):
+
+def acquire_images(cam: PySpin.CameraPtr, nodemap: PySpin.INodeMap, nodemap_tldevice: PySpin.INodeMap) -> bool:
     """
     This function acquires and saves 10 images from a device.
 
     :param cam: Camera to acquire images from.
     :param nodemap: Device nodemap.
     :param nodemap_tldevice: Transport layer device nodemap.
-    :type cam: CameraPtr
-    :type nodemap: INodeMap
-    :type nodemap_tldevice: INodeMap
     :return: True if successful, False otherwise.
-    :rtype: bool
     """
 
     print('*** IMAGE ACQUISITION ***\n')
@@ -301,15 +297,13 @@ def print_device_info(nodemap):
     return result
 
 
-def run_single_camera(cam):
+def run_single_camera(cam: PySpin.CameraPtr) -> bool:
     """
     This function acts as the body of the example; please see NodeMapInfo example
     for more in-depth comments on setting up cameras.
 
     :param cam: Camera to run on.
-    :type cam: CameraPtr
     :return: True if successful, False otherwise.
-    :rtype: bool
     """
     try:
         result = True
@@ -341,13 +335,12 @@ def run_single_camera(cam):
     return result
 
 
-def main():
+def main() -> bool:
     """
     Example entry point; please see Enumeration example for more in-depth
     comments on preparing and cleaning up the system.
 
     :return: True if successful, False otherwise.
-    :rtype: bool
     """
 
     # Since this application saves images in the current folder
@@ -381,7 +374,6 @@ def main():
 
     # Finish if there are no cameras
     if num_cameras == 0:
-
         # Clear camera list before releasing system
         cam_list.Clear()
 
@@ -394,7 +386,6 @@ def main():
 
     # Run example on each camera
     for i, cam in enumerate(cam_list):
-
         print('Running example for camera %d...' % i)
 
         result &= run_single_camera(cam)
@@ -414,6 +405,7 @@ def main():
 
     input('Done! Press Enter to exit...')
     return result
+
 
 if __name__ == '__main__':
     if main():

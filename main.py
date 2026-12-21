@@ -16,7 +16,7 @@ torch.set_printoptions(sci_mode=False)
 
 # os.environ["CUDA_LAUNCH_BLOCKING"] = "1"
 
-def parse_args_and_config():
+def parse_args_and_configs():
     parser = argparse.ArgumentParser(description=globals()["__doc__"])
 
     parser.add_argument(
@@ -71,6 +71,11 @@ def parse_args_and_config():
         config = yaml.safe_load(f)
     new_config = dict2namespace(config)
 
+    calibration_file = new_config.ddnm.calibration_file
+    with open(calibration_file) as f:
+        calibration = yaml.safe_load(f)
+    new_calibration = dict2namespace(calibration)
+
     os.makedirs(os.path.join(args.exp, "image_samples"), exist_ok=True)
     args.image_folder = os.path.join(
         args.exp, "image_samples", args.image_folder
@@ -91,7 +96,7 @@ def parse_args_and_config():
 
     torch.backends.cudnn.benchmark = True
 
-    return args, new_config
+    return args, new_config, new_calibration
 
 
 def dict2namespace(config):
@@ -106,10 +111,10 @@ def dict2namespace(config):
 
 
 def main():
-    args, config = parse_args_and_config()
+    args, config, calibration = parse_args_and_configs()
 
     try:
-        runner = Diffusion(args, config)
+        runner = Diffusion(args, config, calibration)
         runner.sample()
     except Exception:
         logging.error(traceback.format_exc())
