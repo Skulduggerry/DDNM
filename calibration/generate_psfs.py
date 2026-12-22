@@ -24,24 +24,11 @@ class PsfsGenerator:
         self.low_resolution_pixel_pitch_mm = float(calibration.ddnm.low_resolution_pixel_pitch_mm)
         self.focal_length_mm = float(calibration.ddnm.focal_length_mm)
 
-        self.center_positions = self._psfs_center_positions()
+        self.lens_offsets = {
+            (int(lens["row"]), int(lens["col"])): (float(lens["dy_px"]), float(lens["dx_px"]))
+            for lens in calibration.lenses
+        }
         self.kernel_radius = self.kernel_size // 2
-
-    def _psfs_center_positions(self) -> list[tuple[float, float]]:
-        centers = []
-
-        if len(self.calibration.lenses) != self.num_units:
-            raise Exception(
-                f"Given calibration for {len(self.calibration.lenses)} units but should be {self.num_units}")
-
-        for lens in self.calibration.lenses:
-            y = float(lens["row"]) * self.lens_out_size + (self.lens_out_size - 1) / 2
-            x = float(lens["col"]) * self.lens_out_size + (self.lens_out_size - 1) / 2
-            dy = float(lens["dy_px"]) / self.downsample_factor
-            dx = float(lens["dx_px"]) / self.downsample_factor
-            centers.append((y + dy, x + dx))
-
-        return centers
 
     def generate_psfs(self, image: np.ndarray):
         if image.shape[0] != image.shape[1]:
@@ -68,19 +55,18 @@ class PsfsGenerator:
                     col * patch_size:(col + 1) * patch_size,
                     :
                 ]
-                cy, cx = self.center_positions[col * self.repeat_cnt + row]
+
+                dy, dx = self.lens_offsets[(row, col)]
+
+                cy = (patch_size - 1) / 2 + dy / self.downsample_factor
+                cx = (patch_size - 1) / 2 + dx / self.downsample_factor
+
                 cy, cx = int(round(cy)), int(round(cx))
 
                 y0 = cy - self.kernel_radius
                 y1 = y0 + self.kernel_size
                 x0 = cx - self.kernel_radius
                 x1 = x0 + self.kernel_size
-
-                if y0 < 0 or x0 < 0 or y1 > patch.shape[0] or x1 > patch.shape[1]:
-                    raise ValueError(
-                        f"Kernel at ({cy}, {cx}) with size {self.kernel_size} "
-                        f"exceeds patch bounds {patch.shape[:2]}"
-                    )
 
                 psf = patch[y0:y1, x0:x1, :]
 
@@ -240,7 +226,7 @@ def main() -> bool:
     generator = PsfsGenerator(calibration)
     generator.generate_psfs(image)
 
-    return False
+    return True
 
 
 if __name__ == "__main__":
