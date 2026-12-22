@@ -1,3 +1,7 @@
+input:
+  image_size: 256
+  channels: 3
+
 ddnm:
   repeat_cnt: 4
   kernel_size: 11

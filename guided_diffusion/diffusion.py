@@ -258,10 +258,10 @@ class TOMBOForwardOperator:
         self.device = torch.device(device)
         self.dtype = dtype
 
+        self.image_size = int(calibration.input.image_size)
+        self.channels = int(calibration.input.channels)
         self.repeat_cnt = int(calibration.ddnm.repeat_cnt)
         self.output_size = int(calibration.ddnm.output_size)
-        self.image_size = int(config.data.image_size)
-        self.channels = int(config.data.channels)
         self.kernel_size = int(calibration.ddnm.kernel_size)
 
         self.cg_rtol = float(calibration.cg.rtol)
@@ -345,7 +345,7 @@ class TOMBOForwardOperator:
         if self.channels not in (1, 3):
             raise ValueError("The current TOMBO PSF generator supports 1 or 3 channels.")
 
-    def _load_calibrated_offsets(self, calibration) -> torch.Tensor | None:
+    def _load_calibrated_offsets(self, calibration) -> torch.Tensor:
         offsets = torch.zeros(self.num_units, 2)
 
         for lens in calibration.lenses:

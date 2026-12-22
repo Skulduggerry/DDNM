@@ -171,7 +171,7 @@ def acquire_images(cam: PySpin.CameraPtr, nodemap: PySpin.INodeMap, nodemap_tlde
         # processor will default to NEAREST_NEIGHBOR method.
         processor.SetColorProcessing(PySpin.SPINNAKER_COLOR_PROCESSING_ALGORITHM_HQ_LINEAR)
 
-        for i in range(NUM_IMAGES):
+        for i in range(10):
             try:
 
                 #  Retrieve next received image
