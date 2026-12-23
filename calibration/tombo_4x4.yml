@@ -4,7 +4,7 @@ input:
 
 ddnm:
   repeat_cnt: 4
-  kernel_size: 11
+  kernel_size: 11 # kernel size (width and height) in HIGH RESOLUTION(!) pixels
   psfs_file: "./tombo_4x4.npy"
   target_distance_mm: 585.0
   low_resolution_pixel_pitch_mm: 0.00345
