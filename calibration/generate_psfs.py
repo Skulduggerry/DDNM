@@ -31,6 +31,16 @@ class PsfsGenerator:
         self.kernel_radius = self.kernel_size // 2
 
     def generate_psfs(self, image: np.ndarray):
+        # TODO: This function needs to be fixed!
+        # We use the same kernel_size as in the degradation, however, the image is in LR pixels but we apply the kernel
+        # while still using HR pixels
+        print()
+        print("######WARNING######")
+        print("We use the same kernel_size as in the degradation, however, the image is in LR pixels but we apply the "
+              "kernel while still using HR pixels")
+        print("###################")
+        print()
+
         if image.shape[0] != image.shape[1]:
             raise ValueError(f"Image must be square but has shape {image.shape}")
         if image.shape[2] != 3:
